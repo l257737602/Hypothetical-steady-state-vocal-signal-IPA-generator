@@ -1,0 +1,692 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>假想稳态人声信号IPA生成器 (重构版)</title>
+    <style>
+        /* 色彩系统和基础样式 */
+        :root {
+            --primary-red: #c53030;
+            --highlight-red: #e53e3e;
+            --dark-red: #9b2c2c;
+            --light-red: #fed7d7;
+            --bg-dark: #1a202c;
+            --bg-darker: #171923;
+            --bg-secondary: #2d3748;
+            --text-light: #f7fafc;
+            --text-muted: #cbd5e0;
+            --border-color: #4a5568;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+            background-color: var(--bg-darker);
+            color: var(--text-light);
+            font-size: 14px;
+            line-height: 1.5;
+        }
+
+        .main-window {
+            width: 99%;
+            max-width: 1800px;
+            height: 96vh;
+            margin: 1vh auto;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        /* 菜单栏 */
+        .menu-bar {
+            background: linear-gradient(145deg, var(--highlight-red), var(--dark-red));
+            box-shadow: 0 2px 4px rgba(0,0,0,0.3);
+            height: 32px;
+            color: white;
+            padding: 4px 12px;
+            display: flex;
+            align-items: center;
+            font-size: 14px;
+            font-weight: 500;
+            border-radius: 6px;
+            margin-bottom: 8px;
+            text-shadow: 0 1px 1px rgba(0,0,0,0.3);
+            flex-shrink: 0;
+        }
+
+        .menu-bar span {
+            margin-right: 16px;
+        }
+        .menu-bar span:first-child {
+            font-weight: 600;
+        }
+
+        .central-widget {
+            flex-grow: 1;
+            padding: 5px;
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+            gap: 8px;
+            overflow-y: auto;
+        }
+
+        /* 控制组 */
+        .control-group {
+            background: linear-gradient(to bottom, var(--bg-secondary), var(--bg-dark));
+            border: 1px solid var(--border-color);
+            box-shadow: inset 0 1px 0 rgba(255,255,255,0.05);
+            padding: 5px;
+            border-radius: 6px;
+            min-width: 110px;
+            transition: all 0.2s ease;
+            position: relative;
+            display: flex;
+            flex-direction: column;
+            min-height: 220px;
+        }
+
+        .control-group:hover {
+            border-color: var(--primary-red);
+            /* transform: translateY(-2px); */
+            box-shadow: 0 4px 12px rgba(197, 48, 48, 0.2);
+        }
+
+        /* 章节标题 */
+        .section-title {
+            background: linear-gradient(to right, var(--dark-red), var(--primary-red));
+            font-weight: 600;
+            text-align: center;
+            margin-bottom: 8px;
+            color: white;
+            font-size: 13px;
+            padding: 4px;
+            border-radius: 4px;
+            letter-spacing: 0.5px;
+            flex-shrink: 0;
+        }
+
+        .section-subtitle {
+            font-weight: 500;
+            text-align: center;
+            margin: 4px 0;
+            color: var(--text-muted);
+            font-size: 12px;
+            flex-shrink: 0;
+        }
+
+        /* 滑块系统 */
+        .slider-container {
+            display: flex;
+            align-items: stretch;
+            margin: 4px 0;
+            flex-grow: 1;
+        }
+
+        .slider-labels {
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            height: 100%;
+            margin-left: 8px;
+        }
+
+        .vertical-slider {
+            -webkit-appearance: slider-vertical;
+            writing-mode: bt-lr;
+            width: 20px;
+            height: 100%;
+            min-height: 120px;
+            background: var(--bg-secondary);
+            border-radius: 4px;
+            outline: none;
+            margin: 0 4px;
+            box-shadow: inset 0 1px 3px rgba(0,0,0,0.4);
+        }
+
+        .horizontal-slider {
+            width: 100%;
+            height: 8px;
+            background: var(--bg-secondary);
+            border-radius: 4px;
+            outline: none;
+            box-shadow: inset 0 1px 3px rgba(0,0,0,0.4);
+            margin: 8px 0;
+        }
+
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            background: linear-gradient(to bottom, var(--highlight-red), var(--primary-red));
+            cursor: pointer;
+            border: 2px solid white;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.4);
+            transition: transform 0.1s ease;
+        }
+        input[type="range"]::-webkit-slider-thumb:active {
+            transform: scale(1.15);
+        }
+
+        /* 标签系统 */
+        .slider-label {
+            width: 50px;
+            text-align: center;
+            font-size: 12px;
+            color: var(--text-muted);
+            flex-grow: 1;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 2px 4px;
+            border-radius: 3px;
+            cursor: pointer;
+            transition: all 0.15s ease;
+        }
+
+        .slider-label:hover {
+            background-color: rgba(229, 62, 62, 0.3);
+            color: white;
+        }
+
+        .slider-label.active {
+            background: linear-gradient(to bottom, var(--highlight-red), var(--primary-red));
+            box-shadow: 0 1px 2px rgba(0,0,0,0.2);
+            color: white;
+            font-weight: 500;
+        }
+
+        /* 输出区域 */
+        .output-container {
+            padding: 5px;
+            flex-shrink: 0;
+        }
+        .output-area {
+            width: 100%;
+            height: 120px;
+            font-family: "Brill", serif, "Times New Roman", Times, serif;
+            font-size: 16px;
+            padding: 10px;
+            border: 1px solid var(--border-color);
+            border-radius: 6px;
+            background: var(--bg-dark);
+            color: var(--text-light);
+            resize: vertical;
+            margin-top: 8px;
+            box-shadow: inset 0 1px 3px rgba(0,0,0,0.3);
+            transition: all 0.2s ease;
+        }
+        .output-area:focus {
+            border-color: var(--highlight-red);
+            box-shadow: inset 0 1px 3px rgba(0,0,0,0.3), 0 0 12px rgba(229, 62, 62, 0.3);
+            outline: none;
+        }
+
+        /* 单选/复选框 */
+        input[type="radio"], input[type="checkbox"] {
+            margin-right: 4px;
+            accent-color: var(--primary-red);
+            width: 13px;
+            height: 13px;
+            position: relative;
+            top: 2px;
+        }
+        .checkbox {
+            padding: 8px;
+            border-radius: 4px;
+            transition: background 0.2s ease;
+            text-align: center;
+            cursor: pointer;
+        }
+        .checkbox:hover {
+            background: rgba(197, 48, 48, 0.1);
+        }
+
+        /* 舌尖控制 */
+        .control-group.tip-control {
+            grid-column: span 2;
+            min-height: 250px;
+        }
+        .tip-radio-row {
+            display: flex;
+            justify-content: space-around;
+            align-items: center;
+            margin: 4px 0;
+        }
+        .tip-label {
+            flex: 1;
+            /* Duplicating slider-label styles for consistency */
+            text-align: center;
+            font-size: 12px;
+            color: var(--text-muted);
+            padding: 2px 4px;
+            border-radius: 3px;
+            cursor: pointer;
+            transition: all 0.15s ease;
+        }
+        .tip-label:hover {
+            background-color: rgba(229, 62, 62, 0.3);
+            color: white;
+        }
+        .tip-label.active {
+             background: linear-gradient(to bottom, var(--highlight-red), var(--primary-red));
+            box-shadow: 0 1px 2px rgba(0,0,0,0.2);
+            color: white;
+            font-weight: 500;
+        }
+
+
+        /* 水平滑块 */
+        .horizontal-slider-container {
+            display: flex;
+            justify-content: space-between;
+            margin-top: 4px;
+        }
+        .horizontal-slider-container span {
+            font-size: 11px;
+            padding: 2px 6px;
+            border-radius: 3px;
+            color: var(--text-muted);
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+        .horizontal-slider-container span:hover {
+            background-color: rgba(229, 62, 62, 0.3);
+            color: white;
+        }
+        .horizontal-slider-container span.active {
+            font-weight: bold;
+            color: white;
+            background: linear-gradient(to bottom, var(--highlight-red), var(--primary-red));
+        }
+
+        /* 特定组件 */
+        .control-group.laryngeal, .control-group.roundness, .control-group.syllable, .control-group.blade-backness {
+             min-height: initial;
+        }
+
+        /* 响应式 */
+        @media (max-width: 1200px) {
+            .central-widget {
+                grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+            }
+        }
+        @media (max-width: 768px) {
+            .central-widget {
+                grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+            }
+             .control-group.tip-control {
+                grid-column: span 1;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="main-window">
+        <div class="menu-bar">
+            <span>假想稳态人声信号IPA生成器</span>
+            <span>v2.1 Refactored</span>
+            <span>by:哔哩哔哩uid4055425</span>
+        </div>
+        
+        <div class="central-widget">
+            <div class="control-group">
+                <div class="section-title">双唇</div>
+                <div class="slider-container">
+                    <input type="range" class="vertical-slider" id="bilabial" min="0" max="6" value="6" data-labels="塞,颤,闪,擦,近,次要,畅通">
+                    <div class="slider-labels"></div>
+                </div>
+            </div>
+            
+            <div class="control-group">
+                <div class="section-title">唇齿</div>
+                <div class="slider-container">
+                    <input type="range" class="vertical-slider" id="labiodental" min="0" max="6" value="6" data-labels="塞,颤,闪,擦,近,次要,畅通">
+                    <div class="slider-labels"></div>
+                </div>
+            </div>
+
+            <div class="control-group tip-control">
+                <div class="section-title">舌尖控制</div>
+                <div class="tip-radio-row">
+                    <input type="radio" name="tip_place_row" value="top" checked>
+                    <div class="tip-label">舌唇</div>
+                    <div class="tip-label">齿舌</div>
+                    <div class="tip-label">龈后</div>
+                    <div class="tip-label">卷舌</div>
+                </div>
+                <input type="range" class="horizontal-slider" id="tip_place" min="0" max="3" value="0">
+                <div class="tip-radio-row">
+                    <input type="radio" name="tip_place_row" value="bottom">
+                    <div class="tip-label">齿间</div>
+                    <div class="tip-label">齿龈</div>
+                    <div class="tip-label">龈腭</div>
+                    <div class="tip-label">下阜</div>
+                </div>
+                <div style="display: flex; justify-content: space-around; margin-top: 8px; flex-grow: 1;">
+                    <div style="display: flex; flex-direction: column; align-items: center;">
+                        <div class="section-subtitle">舌尖中</div>
+                        <div class="slider-container">
+                            <input type="range" class="vertical-slider" id="tip_oral" min="0" max="6" value="6" data-labels="塞,颤,闪,擦,近,次要,畅通">
+                            <div class="slider-labels"></div>
+                        </div>
+                    </div>
+                    <div style="display: flex; flex-direction: column; align-items: center;">
+                        <div class="section-subtitle">舌尖边</div>
+                        <div class="slider-container">
+                            <input type="range" class="vertical-slider" id="tip_lateral" min="0" max="6" value="6" data-labels="塞,颤,闪,近,擦,次要,畅通">
+                            <div class="slider-labels"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="control-group"><div class="section-title">硬腭中</div><div class="slider-container"><input type="range" class="vertical-slider" id="palate_oral" min="0" max="6" value="6" data-labels="塞,颤,闪,擦,近,次要,畅通"><div class="slider-labels"></div></div></div>
+            <div class="control-group"><div class="section-title">硬腭边</div><div class="slider-container"><input type="range" class="vertical-slider" id="palate_lateral" min="0" max="6" value="6" data-labels="塞,颤,闪,擦,近,次要,畅通"><div class="slider-labels"></div></div></div>
+            <div class="control-group"><div class="section-title">腭央中</div><div class="slider-container"><input type="range" class="vertical-slider" id="postpalate_oral" min="0" max="6" value="6" data-labels="塞,颤,闪,擦,近,次要,畅通"><div class="slider-labels"></div></div></div>
+            <div class="control-group"><div class="section-title">腭央边</div><div class="slider-container"><input type="range" class="vertical-slider" id="postpalate_lateral" min="0" max="6" value="6" data-labels="塞,颤,闪,擦,近,次要,畅通"><div class="slider-labels"></div></div></div>
+            <div class="control-group"><div class="section-title">软腭中</div><div class="slider-container"><input type="range" class="vertical-slider" id="velar_oral" min="0" max="6" value="6" data-labels="塞,颤,闪,擦,近,次要,畅通"><div class="slider-labels"></div></div></div>
+            <div class="control-group"><div class="section-title">软腭边</div><div class="slider-container"><input type="range" class="vertical-slider" id="velar_lateral" min="0" max="6" value="6" data-labels="塞,颤,闪,擦,近,次要,畅通"><div class="slider-labels"></div></div></div>
+            <div class="control-group"><div class="section-title">小舌中</div><div class="slider-container"><input type="range" class="vertical-slider" id="uvular_oral" min="0" max="6" value="6" data-labels="塞,颤,闪,擦,近,次要,畅通"><div class="slider-labels"></div></div></div>
+            <div class="control-group"><div class="section-title">小舌边</div><div class="slider-container"><input type="range" class="vertical-slider" id="uvular_lateral" min="0" max="6" value="6" data-labels="塞,颤,闪,擦,近,次要,畅通"><div class="slider-labels"></div></div></div>
+            
+            <div class="control-group laryngeal">
+                <div class="section-title">喉</div>
+                <div class="horizontal-slider-container">
+                    <span data-value="0">咽</span><span data-value="65535">会厌</span>
+                </div>
+                <input type="range" class="horizontal-slider" id="laryngeal_place" min="0" max="65535" value="0">
+                <div class="slider-container">
+                    <input type="range" class="vertical-slider" id="laryngeal_manner" min="0" max="6" value="3" data-labels="塞,颤,闪,擦,近,次要,畅通">
+                    <div class="slider-labels"></div>
+                </div>
+            </div>
+
+            <div class="control-group roundness"><div class="section-title">圆唇</div><div class="slider-container"><input type="range" class="vertical-slider" id="roundness" min="0" max="3" value="1" data-labels="圆,偏圆,偏展,展"><div class="slider-labels"></div></div></div>
+            <div class="control-group"><div class="section-title">双齿</div><div class="slider-container"><input type="range" class="vertical-slider" id="bidental" min="0" max="1" value="1" data-labels="咝,无咝"><div class="slider-labels"></div></div></div>
+            <div class="control-group"><div class="section-title">舌高</div><div class="slider-container"><input type="range" class="vertical-slider" id="blade_height" min="0" max="5" value="2" data-labels="次高,半高,中,半低,次低,低"><div class="slider-labels"></div></div></div>
+            <div class="control-group"><div class="section-title">鼻腔</div><div class="slider-container"><input type="range" class="vertical-slider" id="nasal" min="0" max="3" value="0" data-labels="闭,颤,擦,开"><div class="slider-labels"></div></div></div>
+            <div class="control-group"><div class="section-title">声门开合</div><div class="slider-container"><input type="range" class="vertical-slider" id="glottal_state" min="0" max="4" value="2" data-labels="闭,裂,浊,气,清"><div class="slider-labels"></div></div></div>
+            <div class="control-group"><div class="section-title">声门移向</div><div class="slider-container"><input type="range" class="vertical-slider" id="glottal_movement" min="0" max="2" value="1" data-labels="上推,(停),下拉"><div class="slider-labels"></div></div></div>
+            <div class="control-group"><div class="section-title">肺</div><div class="slider-container"><input type="range" class="vertical-slider" id="lungs" min="0" max="2" value="1" data-labels="吸,(停),呼"><div class="slider-labels"></div></div></div>
+            
+            <div class="control-group blade-backness">
+                <div class="section-title">舌前后</div>
+                <input type="range" class="horizontal-slider" id="blade_backness" min="0" max="2" value="1">
+                <div class="horizontal-slider-container">
+                    <span>前</span><span>央</span><span>后</span>
+                </div>
+            </div>
+            
+            <div class="control-group syllable">
+                <div class="section-title">音节</div>
+                <div class="checkbox">
+                    <label><input type="checkbox" id="syllabic"> 成音节</label>
+                </div>
+            </div>
+        </div>
+        
+        <div class="output-container">
+             <textarea class="output-area" id="output" readonly>IPA JSON data will appear here...</textarea>
+        </div>
+    </div>
+
+<script>
+// Encapsulate all logic in an App object to avoid polluting the global namespace.
+const App = {
+    // Store references to key DOM elements.
+    elements: {
+        centralWidget: document.querySelector('.central-widget'),
+        outputArea: document.getElementById('output'),
+        allControls: null, // will be populated in init
+    },
+
+    // Store the current state of all controls.
+    state: {},
+
+    /**
+     * Initializes the application.
+     * This is the entry point.
+     */
+    init() {
+        console.log('IPA Generator Initializing...');
+        this.elements.allControls = document.querySelectorAll('input[type="range"], input[type="radio"], input[type="checkbox"]');
+        this.setupAllLabels();
+        this.setupEventListeners();
+        this.updateAllUI();
+        console.log('IPA Generator Initialized Successfully.');
+    },
+
+    /**
+     * Creates labels for all sliders based on their data-labels attribute.
+     */
+    setupAllLabels() {
+        const sliders = document.querySelectorAll('input[type="range"].vertical-slider');
+        sliders.forEach(slider => {
+            const labelsContainer = slider.nextElementSibling;
+            if (!labelsContainer || !slider.dataset.labels) return;
+            
+            // The labels are displayed from bottom to top, so we reverse the array.
+            const labelTexts = slider.dataset.labels.split(',').reverse();
+            labelsContainer.innerHTML = ''; // Clear existing labels
+            
+            labelTexts.forEach((text, index) => {
+                const label = document.createElement('div');
+                label.className = 'slider-label';
+                label.textContent = text;
+                // Store the corresponding value on the label for easy access.
+                label.dataset.value = labelTexts.length - 1 - index;
+                labelsContainer.appendChild(label);
+            });
+        });
+    },
+
+    /**
+     * Sets up all necessary event listeners for the UI controls.
+     */
+    setupEventListeners() {
+        // Listen for any input on the controls.
+        this.elements.centralWidget.addEventListener('input', (e) => {
+            if (e.target.matches('input')) {
+                this.updateAllUI();
+            }
+        });
+
+        // Listen for clicks on labels to set slider values.
+        this.elements.centralWidget.addEventListener('click', (e) => {
+            // Vertical slider labels
+            if (e.target.matches('.slider-label')) {
+                const slider = e.target.closest('.slider-container')?.querySelector('.vertical-slider');
+                if (slider && e.target.dataset.value) {
+                    slider.value = e.target.dataset.value;
+                    this.updateAllUI();
+                }
+            }
+            // Horizontal slider labels
+            if (e.target.matches('.horizontal-slider-container span')) {
+                const container = e.target.closest('.control-group');
+                const slider = container?.querySelector('.horizontal-slider');
+                if(slider) {
+                    const labels = Array.from(container.querySelectorAll('.horizontal-slider-container span'));
+                    const index = labels.indexOf(e.target);
+                    const max = parseFloat(slider.max);
+                    const min = parseFloat(slider.min);
+                    const segmentCount = labels.length;
+                    // Set slider to the middle of the clicked segment
+                    slider.value = min + ((max - min) / segmentCount) * (index + 0.5);
+                    this.updateAllUI();
+                }
+            }
+             // MODIFIED: Tip labels click logic is updated
+            if (e.target.matches('.tip-label')) {
+                const slider = document.getElementById('tip_place');
+                const row = e.target.closest('.tip-radio-row');
+                const radio = row.querySelector('input[type="radio"]');
+                if (slider && radio) {
+                    radio.checked = true; // This preserves the radio button switching behavior
+
+                    // This new logic makes it behave like other horizontal sliders
+                    const labelsInRow = Array.from(row.querySelectorAll('.tip-label'));
+                    const index = labelsInRow.indexOf(e.target);
+                    const max = parseFloat(slider.max);
+                    const min = parseFloat(slider.min);
+                    const segmentCount = labelsInRow.length;
+                    
+                    // Set slider to the middle of the clicked segment
+                    slider.value = min + ((max - min) / segmentCount) * (index + 0.5);
+
+                    this.updateAllUI();
+                }
+            }
+        });
+    },
+
+    /**
+     * Updates the entire UI based on the current state.
+     * This includes slider labels, active states, and the final output.
+     */
+    updateAllUI() {
+        this.updateAllSliderLabels();
+        this.updateTipControl(); // This must run AFTER updateAllSliderLabels to handle its special case
+        this.gatherState();
+        this.updateOutput();
+    },
+
+    /**
+     * Updates the 'active' class on all slider labels.
+     */
+    updateAllSliderLabels() {
+        document.querySelectorAll('input[type="range"]').forEach(slider => {
+             // Exclude the tip_place slider from this generic handler, as it has its own.
+            if (slider.id === 'tip_place') return;
+
+            let labels;
+            if(slider.classList.contains('vertical-slider')) {
+                labels = slider.closest('.slider-container').querySelectorAll('.slider-label');
+            } else if (slider.classList.contains('horizontal-slider')) {
+                const container = slider.closest('.control-group');
+                if(container) labels = container.querySelectorAll('.horizontal-slider-container span');
+            }
+
+            if (!labels || labels.length === 0) return;
+            
+            const value = parseFloat(slider.value);
+            const max = parseFloat(slider.max);
+            const min = parseFloat(slider.min);
+            const range = max - min;
+            const segmentSize = range > 0 ? range / labels.length : 1;
+            
+            let activeIndex = Math.floor((value - min) / segmentSize);
+            // Handle case where value is exactly max
+            if (value >= max) activeIndex = labels.length - 1;
+
+            labels.forEach((label, index) => {
+                 // For vertical sliders, the index is reversed.
+                const checkIndex = slider.classList.contains('vertical-slider') ? (labels.length - 1 - index) : index;
+                label.classList.toggle('active', checkIndex === activeIndex);
+            });
+        });
+    },
+
+    /**
+     * MODIFIED: Special handling for the complex tongue tip control UI has been completely rewritten
+     * to unify its highlight style with other sliders.
+     */
+    updateTipControl() {
+        const slider = document.getElementById('tip_place');
+        if (!slider) return;
+
+        const value = parseFloat(slider.value);
+        const max = parseFloat(slider.max);
+        const min = parseFloat(slider.min);
+        const range = max - min;
+        const numLabelsPerRow = 4; // Fixed number of labels in each row
+        const segmentSize = range > 0 ? range / numLabelsPerRow : 1;
+
+        // Calculate the active index based on the slider's value, same as generic sliders
+        let activeIndex = Math.floor((value - min) / segmentSize);
+        if (value >= max) {
+            activeIndex = numLabelsPerRow - 1;
+        }
+
+        // Iterate over each radio row to apply styling
+        document.querySelectorAll('.tip-radio-row').forEach(row => {
+            const radio = row.querySelector('input[type="radio"]');
+            const isActiveRow = radio.checked;
+            const labelsInRow = row.querySelectorAll('.tip-label');
+
+            labelsInRow.forEach((label, index) => {
+                // A label is active if it's in the checked row AND its index matches the calculated active index.
+                label.classList.toggle('active', isActiveRow && index === activeIndex);
+            });
+        });
+    },
+
+
+    /**
+     * Gathers all values from the form controls into the App.state object.
+     */
+    gatherState() {
+        this.state = {};
+        this.elements.allControls.forEach(control => {
+            if (control.type === 'checkbox') {
+                this.state[control.id] = control.checked;
+            } else if (control.type === 'radio') {
+                if (control.checked) {
+                    this.state[control.name] = control.value;
+                }
+            } else { // range sliders
+                this.state[control.id] = parseFloat(control.value);
+            }
+        });
+    },
+
+    /**
+     * Updates the main output area with the generated IPA symbol.
+     */
+    updateOutput() {
+        // The core logic for converting state to an IPA string goes here.
+        const ipaSymbol = this.generateIPA(this.state);
+        
+        // For now, we display the raw state object as JSON for debugging.
+        this.elements.outputArea.value = JSON.stringify(this.state, null, 2);
+        
+        // You can replace the line above with the one below once generateIPA is implemented.
+        // this.elements.outputArea.value = ipaSymbol;
+    },
+
+    /**
+     * @param {object} state - The current state object from gatherState.
+     * @returns {string} The generated IPA symbol string.
+     * * THIS IS THE FUNCTION YOU NEED TO IMPLEMENT WITH PHONETIC RULES.
+     */
+    generateIPA(state) {
+        // --- Placeholder Logic ---
+        // This is where you would map the state values to IPA characters.
+        // Example:
+        // let symbol = '';
+        // if (state.bilabial < 1) { symbol = 'p'; }
+        // if (state.glottal_state === 2) { // voiced
+        //    if (symbol === 'p') symbol = 'b';
+        // }
+        // ... and so on for all controls.
+        //
+        // return symbol;
+        
+        // Returning a message for now.
+        return "Implement IPA generation logic in App.generateIPA() based on the state object.";
+    }
+};
+
+// Initialize the application once the DOM is fully loaded.
+document.addEventListener('DOMContentLoaded', () => App.init());
+
+</script>
+</body>
+</html>
